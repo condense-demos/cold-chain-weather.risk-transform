@@ -1,0 +1,106 @@
+{
+  "version": "1.0.0",
+  "description": "Cold-chain freight weather risk rules. Tune these without touching code.",
+  "window": {
+    "sizeSec": 10,
+    "latenessSec": 3
+  },
+  "correlation": {
+    "lookaheadKm": 200,
+    "corridorKm": 15,
+    "minSpeedKmh": 25,
+    "nearbyFallbackKm": 50
+  },
+  "severityPoints": {
+    "1": 10,
+    "2": 25,
+    "3": 45,
+    "4": 68
+  },
+  "proximity": [
+    {
+      "maxEtaMin": 15,
+      "factor": 1.0
+    },
+    {
+      "maxEtaMin": 45,
+      "factor": 0.8
+    },
+    {
+      "maxEtaMin": 90,
+      "factor": 0.55
+    },
+    {
+      "maxEtaMin": 100000,
+      "factor": 0.3
+    }
+  ],
+  "typeWeight": {
+    "THUNDERSTORM": 1.0,
+    "HIGH_WIND": 0.9,
+    "HEAVY_RAIN": 0.8,
+    "HEAT": 0.9,
+    "FOG": 0.6,
+    "FREEZING": 0.95,
+    "SNOW": 0.95
+  },
+  "cargoSensitivityStep": 0.08,
+  "temperature": {
+    "marginWarnC": 2,
+    "marginPoints": 25,
+    "excursionBase": 50,
+    "perDegree": 10,
+    "excursionCap": 80,
+    "trendWindowPoints": 6,
+    "trendThresholdCPerMin": 0.2,
+    "trendPoints": 10
+  },
+  "speed": {
+    "advisoryKmh": {
+      "1": 97,
+      "2": 80,
+      "3": 64,
+      "4": 48
+    },
+    "overspeedPoints": 8,
+    "etaMinForSpeedRule": 30
+  },
+  "levels": {
+    "moderate": 25,
+    "high": 50,
+    "critical": 85
+  },
+  "display": {
+    "units": "imperial"
+  },
+  "driverAlerts": {
+    "minLevel": "HIGH",
+    "repeatMin": 5
+  },
+  "business": {
+    "note": "Modelled assumptions, not measured outcomes. Calibrate with your own claims, spoilage and detention data.",
+    "lossRateByLevel": {
+      "LOW": 0,
+      "MODERATE": 0.01,
+      "HIGH": 0.06,
+      "CRITICAL": 0.15
+    },
+    "excursionLossRate": 0.3,
+    "delayCostPerHourUsd": 400,
+    "holdMaxMin": 240,
+    "actions": {
+      "PROCEED": {
+        "label": "Proceed as planned",
+        "effectiveness": 0
+      },
+      "SLOW": {
+        "label": "Slow through the zone",
+        "effectiveness": 0.45
+      },
+      "HOLD": {
+        "label": "Hold until it passes",
+        "effectiveness": 0.9
+      }
+    }
+  }
+}
