@@ -4,7 +4,7 @@
 //   cw.weather.alerts ─┼─►  [ this transform ]  ─►  cw.risk.enriched  (vehicle | fleet | driver-alert records)
 //   cw.fleet.meta ────┘
 import fs from 'node:fs';
-import { env, envNum, log, logProduced, LOG_EVENTS, kafka, ensureTopics, waitForTopics, startHealth, onShutdown } from './common.js';
+import { env, envNum, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, waitForTopics, startHealth, onShutdown } from './common.js';
 import { Windower } from './windowing.js';
 import { assess, LEVEL_RANK } from './assess.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -182,6 +182,7 @@ async function tick() {
 }
 
 await ensureTopics(k, [T_TELEMETRY, T_WEATHER, T_META, T_OUT]);
+enforceRetention(k, [T_TELEMETRY, T_WEATHER, T_META, T_OUT]);
 await waitForTopics(k, [T_TELEMETRY, T_WEATHER, T_META]);
 await producer.connect();
 await consumer.connect();
