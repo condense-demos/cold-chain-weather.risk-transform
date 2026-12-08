@@ -17,7 +17,7 @@ const levelOf = (score, L) => (score >= L.critical ? 'CRITICAL' : score >= L.hig
 export const LEVEL_RANK = { LOW: 0, MODERATE: 1, HIGH: 2, CRITICAL: 3 };
 
 function proximityFactor(etaMin, table) {
-  return table.find((r) => etaMin <= r.maxEtaMin).factor;
+  return table.find((r) => etaMin <= r.maxEtaMin);
 }
 
 /** Linear-regression slope (°C/min) over the last N window averages. */
@@ -46,6 +46,7 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
 
   // ---- 1. Correlate weather with position / route ----
   const hazards = [];
+  const trace = []; // readable record of every rule that fired, in evaluation order (logged by the transform)
   for (const a of alerts) {
     if (a.status !== 'ACTIVE' || new Date(a.endsAt).getTime() < now) continue;
     const loc = a.location;
@@ -69,7 +70,10 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
     const etaMin = relation === 'INSIDE' ? 0 : (distToEdge / speed) * 60 / etaScale;
     if (relation !== 'INSIDE' && now + etaMin * 60000 > new Date(a.endsAt).getTime()) continue; // will have cleared by then
     const base = rules.severityPoints[a.severity] ?? 0;
-    const score = base * proximityFactor(etaMin, rules.proximity) * (rules.typeWeight[a.type] ?? 1);
+    const prox = proximityFactor(etaMin, rules.proximity);
+    const typeW = rules.typeWeight[a.type] ?? 1;
+    const score = base * prox.factor * typeW;
+    trace.push(`correlation: ${a.type} sev ${a.severity} at ${loc.name} is ${relation}${relation === 'INSIDE' ? '' : ` (${distToEdge.toFixed(0)} km ahead, eta ${etaMin.toFixed(0)} min)`}; points ${base} [severityPoints.${a.severity}] x ${prox.factor} [proximity eta<=${prox.maxEtaMin === 100000 ? 'any' : prox.maxEtaMin}] x ${typeW} [typeWeight.${a.type}] = ${score.toFixed(1)}`);
     hazards.push({
       eventId: a.eventId, type: a.type, label: a.label, severity: a.severity, relation,
       distanceKm: +(relation === 'INSIDE' ? 0 : distToEdge).toFixed(1), etaMin: +etaMin.toFixed(1),
@@ -85,6 +89,8 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
   const cargoMult = 1 + ((cargo?.sensitivity ?? 1) - 1) * rules.cargoSensitivityStep;
   const weatherRaw = top ? Math.min(100, top.score + 0.15 * hazards.slice(1).reduce((s, h) => s + h.score, 0)) : 0;
   const weatherPts = Math.min(100, weatherRaw * cargoMult);
+  if (top) trace.push(`weather: top hazard ${top.type} ${top.score.toFixed(1)}${hazards.length > 1 ? ` + 0.15 x ${hazards.length - 1} other hazard(s)` : ''} x cargo multiplier ${cargoMult.toFixed(2)} [cargoSensitivityStep, sensitivity ${cargo?.sensitivity ?? 1}] = ${weatherPts.toFixed(1)} pts`);
+  else trace.push('weather: no hazard on route or in range -> 0 pts');
 
   // ---- 3. Cargo temperature ----
   const T = rules.temperature;
@@ -96,23 +102,26 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
     if (dev > 0) {
       excursion = true;
       tempPts = Math.min(T.excursionCap, T.excursionBase + T.perDegree * dev);
+      trace.push(`temperature: EXCURSION ${dev.toFixed(1)} C outside ${rangeMinC}..${rangeMaxC} C; ${T.excursionBase} [excursionBase] + ${T.perDegree} [perDegree] x ${dev.toFixed(1)}, capped ${T.excursionCap} = ${tempPts.toFixed(1)} pts`);
     } else {
       const margin = Math.min(rangeMaxC - agg.tempMax, agg.tempMin - rangeMinC);
-      if (margin < T.marginWarnC) tempPts = T.marginPoints * (1 - margin / T.marginWarnC);
+      if (margin < T.marginWarnC) { tempPts = T.marginPoints * (1 - margin / T.marginWarnC); trace.push(`temperature: within ${margin.toFixed(1)} C of range limit (< marginWarnC ${T.marginWarnC}); ${T.marginPoints} [marginPoints] x (1 - ${margin.toFixed(1)}/${T.marginWarnC}) = ${tempPts.toFixed(1)} pts`); }
     }
   }
   const rising = !excursion && slope > T.trendThresholdCPerMin;
-  if (rising) tempPts += T.trendPoints;
+  if (rising) { tempPts += T.trendPoints; trace.push(`temperature: rising ${slope.toFixed(2)} C/min > trendThresholdCPerMin ${T.trendThresholdCPerMin}; +${T.trendPoints} [trendPoints]`); }
 
   // ---- 4. Speed vs conditions ----
   let speedPts = 0, advisory = null, overspeed = false;
   if (top && (top.relation === 'INSIDE' || top.etaMin <= rules.speed.etaMinForSpeedRule)) {
     advisory = rules.speed.advisoryKmh[top.severity] ?? null;
-    if (advisory && agg.speedAvg > advisory) { overspeed = true; speedPts = rules.speed.overspeedPoints; }
+    if (advisory && agg.speedAvg > advisory) { overspeed = true; speedPts = rules.speed.overspeedPoints; trace.push(`speed: ${agg.speedAvg.toFixed(0)} km/h > advisory ${advisory} km/h [speed.advisoryKmh.${top.severity}]; +${speedPts} [overspeedPoints]`); }
   }
 
   const score = Math.round(clamp(weatherPts + tempPts + speedPts, 0, 100));
   const level = levelOf(score, rules.levels);
+  const L = rules.levels;
+  trace.push(`score: weather ${Math.round(weatherPts)} + temperature ${Math.round(tempPts)} + speed ${speedPts} = ${score} -> ${level} [levels: moderate>=${L.moderate}, high>=${L.high}, critical>=${L.critical}]`);
 
   // ---- 5. Route context + recommendation ----
   let routeProgress = null, haltName = null;
@@ -131,6 +140,8 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
   const tempStatus = { excursion, rising, slopeCPerMin: slope, maxC: agg.tempMax, rangeMinC, rangeMaxC };
   const vehicleInfo = { cargo: cargo ?? { description: 'cargo' }, driver: meta?.driver };
   const business = decide({ top, weatherLevel: levelOf(weatherPts, rules.levels), excursion, meta, speedKmh: agg.speedAvg, advisoryKmh: advisory, haltName, rules, etaScale, now });
+  const wLevel = levelOf(weatherPts, rules.levels);
+  trace.push(`decision: weather level ${wLevel} -> loss rate ${rules.business.lossRateByLevel[wLevel] ?? 0} [business.lossRateByLevel]; options ${business.options.map((o) => `${o.id} net $${o.netBenefitUsd}`).join(', ')}; best = ${business.recommended}`);
   const recommendation = recommend({ vehicle: vehicleInfo, top, tempStatus, advisorySpeedKmh: advisory, haltName, level, units: makeUnits(rules.display?.units), decision: business.recommended, holdMin: business.holdMin });
 
   return {
@@ -144,5 +155,6 @@ export function assess({ agg, meta, alerts, history, rules, etaScale = 1, now = 
     overspeed,
     business,
     recommendation,
+    ruleTrace: trace,
   };
 }

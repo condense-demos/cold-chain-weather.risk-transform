@@ -90,6 +90,7 @@ function processWindow(agg, now) {
     ts: new Date(now).toISOString(),
     pipeline: pipelineInfo(),
   };
+  record.ruleTrace = a.ruleTrace;
   st.last = record;
 
   // Driver alert, with hysteresis so a vehicle hovering around a level boundary doesn't spam:
@@ -106,7 +107,9 @@ function processWindow(agg, now) {
       st.alertedLevel = a.risk.level;
       st.alertedHazard = top?.eventId ?? st.alertedHazard;
       counts.driverAlerts++;
+      const reason = escalated ? 'escalated to a higher level' : newHazard ? 'new top hazard' : `periodic repeat [driverAlerts.repeatMin ${rules.driverAlerts.repeatMin}]`;
       driverAlert = {
+        reason,
         recordType: 'driver-alert',
         alertId: `${agg.vehicleId}-${now}`,
         ts: new Date(now).toISOString(),
@@ -175,6 +178,10 @@ async function tick() {
     const { record, driverAlert } = processWindow(agg, now);
     messages.push({ key: record.vehicleId, value: JSON.stringify(record) });
     if (LOG_EVENTS) log('info', 'WINDOW CLOSED -> scored', { vehicleId: record.vehicleId, window: `${record.window.start}..${record.window.end}`, samples: record.window.samples, risk: `${record.risk.score} ${record.risk.level}`, hazard: record.hazards[0] ? `${record.hazards[0].type} ${record.hazards[0].relation} ${record.hazards[0].locationName}` : 'none', decision: record.recommendation?.decision, netBenefitUsd: record.business?.netBenefitUsd });
+    if (LOG_EVENTS) {
+      log('info', 'RULES FIRED', { vehicleId: record.vehicleId, ruleSet: rules.version, rules: record.ruleTrace });
+      if (driverAlert) log('info', 'DRIVER ALERT RULE', { vehicleId: record.vehicleId, rule: `risk ${record.risk.level} >= driverAlerts.minLevel ${rules.driverAlerts.minLevel}; trigger: ${driverAlert.reason}`, title: driverAlert.title });
+    }
     if (driverAlert) messages.push({ key: record.vehicleId, value: JSON.stringify(driverAlert) });
   }
   messages.push({ key: 'fleet', value: JSON.stringify(fleetRecord(now)) });

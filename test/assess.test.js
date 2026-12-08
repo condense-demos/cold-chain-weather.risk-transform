@@ -121,3 +121,18 @@ test('halt suggestion never sits inside another active hazard zone', () => {
   const a = assess({ agg: agg({ last: { lat: 34.0522, lon: -118.2437 } }), meta, alerts: [heatAhead, snowAtGrapevine], history: flat, rules, now: NOW });
   assert.ok(!/Hold at Grapevine/.test(a.recommendation.actions.join(' ')), a.recommendation.actions.join(' | '));
 });
+
+test('ruleTrace names the rules that fired, with config keys and points', () => {
+  const r = assess({ agg: agg(), meta, alerts: [storm], history: flat, rules, now: NOW });
+  const t = r.ruleTrace.join('\n');
+  assert.match(t, /correlation: THUNDERSTORM sev 4 at Grapevine is (INSIDE|AHEAD)/);
+  assert.match(t, /\[severityPoints\.4\]/);
+  assert.match(t, /\[typeWeight\.THUNDERSTORM\]/);
+  assert.match(t, /score: weather \d+ \+ temperature \d+ \+ speed \d+ = \d+ -> (LOW|MODERATE|HIGH|CRITICAL)/);
+  assert.match(t, /decision: .*best = (PROCEED|SLOW|HOLD)/);
+});
+
+test('ruleTrace for a calm window says no hazard', () => {
+  const r = assess({ agg: agg(), meta, alerts: [], history: flat, rules, now: NOW });
+  assert.ok(r.ruleTrace.some((l) => l.startsWith('weather: no hazard')));
+});

@@ -49,3 +49,16 @@ npm install
 npm test        # 13 tests: correlation, scoring, windowing, geo
 KAFKA_BROKERS=localhost:19092 KAFKA_AUTO_CREATE_TOPICS=true npm start
 ```
+
+## Rule trace in the logs
+
+Every scored window logs a `RULES FIRED` line per vehicle listing each rule that contributed, with the observed value, the `rules.json` key in brackets and the points it added, for example:
+
+```
+correlation: SNOW sev 3 at Grapevine is AHEAD (38 km ahead, eta 25 min); points 45 [severityPoints.3] x 0.8 [proximity eta<=45] x 0.95 [typeWeight.SNOW] = 34.2
+temperature: EXCURSION 1.5 C outside 2..8 C; 50 [excursionBase] + 10 [perDegree] x 1.5 = 65.0 pts
+score: weather 45 + temperature 65 + speed 8 = 100 -> CRITICAL [levels: ...]
+decision: ... options PROCEED net $0, SLOW net $378; best = SLOW
+```
+
+The same list is on each vehicle record as `ruleTrace`. Compare it with the dashboard (risk score parts, decision table) to validate a rules or logic change before releasing it. A `DRIVER ALERT RULE` line explains why an alert fired. Controlled by `LOG_EVENTS`.
