@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { env, envNum, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, waitForTopics, startHealth, onShutdown } from './common.js';
 import { Windower } from './windowing.js';
 import { assess, LEVEL_RANK } from './assess.js';
+import { normalizeAlert } from './alerts.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const T_TELEMETRY = env('TOPIC_TELEMETRY', 'cw.telemetry.raw');
@@ -41,7 +42,7 @@ function onMessage(topic, value, partition, offset) {
   else if (topic === T_WEATHER) {
     counts.weather++;
     if (LOG_EVENTS) log('info', `CONSUMED weather ${m.status}`, { topic, offset: `p${partition}@${offset}`, eventId: m.eventId, type: m.type, severity: m.severity, location: m.location?.name });
-    if (m.status === 'CLEARED') alertsById.delete(m.eventId); else alertsById.set(m.eventId, m);
+    if (m.status === 'CLEARED') alertsById.delete(m.eventId); else alertsById.set(m.eventId, normalizeAlert(m));
   } else if (topic === T_META) { counts.meta++; if (LOG_EVENTS) log('info', 'CONSUMED fleet meta', { topic, offset: `p${partition}@${offset}`, vehicleId: m.vehicleId, cargo: m.cargo?.description }); metaByVehicle.set(m.vehicleId, m); }
 }
 
